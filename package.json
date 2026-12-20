@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "build:desktop": "VITE_BASE_PATH=./ vite build",
+    "build:desktop": "vite build --base=./",
     "dist:win": "npm run build:desktop && electron-builder --win --config electron-builder.yml",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "clean": "rm -rf dist release",
