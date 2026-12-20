@@ -147,17 +147,22 @@ jobs:
             const token = fs.readFileSync(path.join(dir, "android_issued_token.txt"), "utf8").trim();
             const pubPem = fs.readFileSync(path.join(dir, "axion_public_key.pem"), "utf8");
 
-            const ok = await verifyEcdsaOfflineTokenAsync(token, pubPem, "AX-DEV-REQ9999");
-            if (!ok.valid) {
-              console.error("AXION ERP failed to verify Android token:", ok.reason);
+            (async () => {
+              const ok = await verifyEcdsaOfflineTokenAsync(token, pubPem, "AX-DEV-REQ9999");
+              if (!ok.valid) {
+                console.error("AXION ERP failed to verify Android token:", ok.reason);
+                process.exit(1);
+              }
+              const wrong = await verifyEcdsaOfflineTokenAsync(token, pubPem, "AX-DEV-WRONG0000");
+              if (wrong.valid) {
+                console.error("AXION ERP should reject mismatched device fingerprint");
+                process.exit(1);
+              }
+              console.log("AXION ERP WebCrypto verification of Android AX1 token PASSED:", ok.activation.licenseId);
+            })().catch((error) => {
+              console.error("AXION ERP WebCrypto verification test crashed:", error);
               process.exit(1);
-            }
-            const wrong = await verifyEcdsaOfflineTokenAsync(token, pubPem, "AX-DEV-WRONG0000");
-            if (wrong.valid) {
-              console.error("AXION ERP should reject mismatched device fingerprint");
-              process.exit(1);
-            }
-            console.log("AXION ERP WebCrypto verification of Android AX1 token PASSED:", ok.activation.licenseId);
+            });
           '
 
       - name: Confirm AndroidManifest contains NO INTERNET permission
