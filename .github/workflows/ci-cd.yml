@@ -1,0 +1,58 @@
+name: AXION ERP Offline Build & Verify
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  verify-and-build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.12 (Keygen verification)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: TypeScript typecheck & Electron syntax check
+        run: |
+          npm run lint
+          node --check electron/main.cjs
+          node --check scripts/validate-public-key.mjs
+          python3 -m py_compile tools/axion_keygen/app.py tools/axion_keygen/vault_core.py
+
+      - name: Validate optional AXION_PUBLIC_KEY_PEM secret
+        env:
+          AXION_PUBLIC_KEY_PEM: ${{ secrets.AXION_PUBLIC_KEY_PEM }}
+        run: node scripts/validate-public-key.mjs
+
+      - name: Run ERP, Security & Keygen Interop Tests
+        run: |
+          npx tsx --test src/core/erp.test.ts
+          python3 -m unittest tools/axion_keygen/test_vault_core.py
+
+      - name: Build static client bundle (desktop relative paths)
+        env:
+          VITE_AXION_PUBLIC_KEY_PEM: ${{ secrets.AXION_PUBLIC_KEY_PEM }}
+        run: npm run build:desktop
+
+      - name: Ensure client dist/ contains zero private keys
+        run: |
+          if grep -rnE "BEGIN (EC )?PRIVATE KEY" dist/; then
+            echo "ERROR: Private key leaked into client bundle!"
+            exit 1
+          fi

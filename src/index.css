@@ -1,0 +1,73 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --brand-primary: #4f46e5;
+    --brand-secondary: #1e1b4b;
+    --brand-accent: #06b6d4;
+    --font-sans: "Cairo", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes axion-spin-y {
+  0% {
+    transform: perspective(900px) rotateY(-28deg) rotateX(8deg) scale(0.86);
+  }
+  50% {
+    transform: perspective(900px) rotateY(22deg) rotateX(-5deg) scale(0.95);
+  }
+  100% {
+    transform: perspective(900px) rotateY(-28deg) rotateX(8deg) scale(0.86);
+  }
+}
+
+@keyframes axion-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-axion-spin {
+  animation: axion-spin-y 4.8s ease-in-out infinite;
+}
+
+.animate-axion-float {
+  animation: axion-float 5.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-axion-spin,
+  .animate-axion-float {
+    animation: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+}

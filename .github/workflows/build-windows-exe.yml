@@ -1,0 +1,209 @@
+name: Build Windows EXEs (AXION ERP + License Generator)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Version label for GitHub Release (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+        type: string
+      publish_release:
+        description: 'Publish EXE files to GitHub Releases'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: axion-windows-exe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-axion-erp-windows:
+    name: Build AXION ERP (Portable + Setup EXE)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Python 3.12 (for cross-language interop tests)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate optional AXION_PUBLIC_KEY_PEM secret (Public Key ONLY)
+        env:
+          AXION_PUBLIC_KEY_PEM: ${{ secrets.AXION_PUBLIC_KEY_PEM }}
+        run: node scripts/validate-public-key.mjs
+
+      - name: Install Node dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck & run ERP + offline licensing interop tests
+        run: |
+          npm run lint
+          npx tsx --test src/core/erp.test.ts
+
+      - name: Build AXION ERP static bundle for Electron (relative paths)
+        env:
+          VITE_BASE_PATH: './'
+          VITE_AXION_PUBLIC_KEY_PEM: ${{ secrets.AXION_PUBLIC_KEY_PEM }}
+        run: npm run build:desktop
+
+      - name: Verify dist/ uses relative paths and contains zero private keys
+        shell: pwsh
+        run: |
+          $index = Get-Content -Raw -Path "dist/index.html"
+          if ($index -match 'src="/assets/' -or $index -match 'href="/assets/') {
+            Write-Error "dist/index.html contains absolute /assets/ path; Electron file:// loading would break."
+            exit 1
+          }
+          $leaks = Get-ChildItem -Path "dist" -Recurse -File | Select-String -Pattern 'BEGIN (EC )?PRIVATE KEY' -SimpleMatch:$false
+          if ($leaks) {
+            Write-Error "SECURITY ERROR: Private key detected inside dist/ bundle!"
+            exit 1
+          }
+          Write-Host "Verified dist/ bundle paths and zero private keys."
+
+      - name: Package AXION ERP into Windows Portable & Setup EXE
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npx electron-builder --win --x64 --publish never --config electron-builder.yml
+          $exes = Get-ChildItem -Path "release" -Filter "*.exe" -File
+          if (-not $exes -or $exes.Count -lt 2) {
+            Write-Error "Expected both Portable and Setup EXEs inside release/."
+            Get-ChildItem -Path "release" | Format-Table
+            exit 1
+          }
+          $exes | Select-Object Name, Length | Format-Table
+
+      - name: Upload AXION ERP EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: axion-erp-windows-exe
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  build-keygen-windows:
+    name: Build AXION License Generator (Single EXE)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify tkinter and install Keygen dependencies
+        shell: pwsh
+        working-directory: tools/axion_keygen
+        run: |
+          python -c "import tkinter; print('tkinter OK')"
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run License Generator vault & crypto unit tests
+        shell: pwsh
+        working-directory: tools/axion_keygen
+        run: python -m unittest test_vault_core.py
+
+      - name: Build AXION_License_Generator.exe via PyInstaller
+        shell: pwsh
+        working-directory: tools/axion_keygen
+        run: |
+          python -m PyInstaller --noconfirm --clean AXION_License_Generator.spec
+          if (-not (Test-Path "dist/AXION_License_Generator.exe")) {
+            Write-Error "AXION_License_Generator.exe was not generated."
+            exit 1
+          }
+          Get-Item "dist/AXION_License_Generator.exe" | Select-Object Name, Length | Format-Table
+
+      - name: Upload License Generator EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axion-license-generator-windows-exe
+          path: tools/axion_keygen/dist/AXION_License_Generator.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  publish-release:
+    name: Generate SHA-256 Checksums & Publish GitHub Release
+    needs: [build-axion-erp-windows, build-keygen-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download AXION ERP Windows EXEs
+        uses: actions/download-artifact@v4
+        with:
+          name: axion-erp-windows-exe
+          path: release-assets
+
+      - name: Download License Generator Windows EXE
+        uses: actions/download-artifact@v4
+        with:
+          name: axion-license-generator-windows-exe
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          ls -lh
+          sha256sum *.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload combined Windows release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axion-all-windows-exe
+          path: release-assets/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Resolve Release tag
+        id: meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            VER="${{ github.event.inputs.release_version || '1.0.0' }}"
+            VER="${VER#v}"
+            echo "tag=v${VER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.publish_release == true)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: AXION ERP ${{ steps.meta.outputs.tag }} (Windows EXE)
+          generate_release_notes: false
+          body: |
+            ## ملفات إصدار AXION ERP لنظام Windows
+
+            ### ملفات العميل (آمنة للتوزيع)
+            - **`AXION-ERP-Setup-*.exe`** — مثبّت Windows الكامل (يضيف اختصار سطح المكتب وقائمة ابدأ ويحافظ على البيانات عند التحديث).
+            - **`AXION-ERP-Portable-*.exe`** — نسخة محمولة تعمل مباشرة دون تثبيت.
+
+            ### أداة المالك (سرية — لا تُرسل للعملاء)
+            - **`AXION_License_Generator.exe`** — مولد التراخيص المحلي بخزنته المشفرة (`axion_owner_vault.enc`). احتفظ به على جهازك فقط.
+
+            ### التحقق من سلامة الملفات
+            - استخدم ملف **`SHA256SUMS.txt`** لمطابقة بصمة كل ملف EXE بعد التحميل.
+          files: |
+            release-assets/*.exe
+            release-assets/SHA256SUMS.txt

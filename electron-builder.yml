@@ -1,0 +1,44 @@
+appId: com.axion.erp.desktop
+productName: AXION ERP
+copyright: Copyright © AXION ERP
+
+directories:
+  output: release
+
+files:
+  - dist/**/*
+  - electron/main.cjs
+  - electron/assets/axion-erp.ico
+  - package.json
+  - "!tools/**/*"
+  - "!src/**/*"
+  - "!.github/**/*"
+  - "!scripts/**/*"
+  - "!**/*.enc"
+  - "!**/*.pem"
+  - "!**/*.key"
+
+asar: true
+
+win:
+  icon: electron/assets/axion-erp.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  artifactName: AXION-ERP-Setup-${version}.exe
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: AXION ERP
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: AXION-ERP-Portable-${version}.exe
