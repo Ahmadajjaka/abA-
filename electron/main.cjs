@@ -1,10 +1,10 @@
-const { app, BrowserWindow, shell, Menu } = require('node:electron');
-const path = require('node:path');
-const { pathToFileURL } = require('node:url');
+const { app, BrowserWindow, shell, Menu, dialog } = require('electron');
+const path = require('path');
+const { pathToFileURL } = require('url');
 
 const ICON_PATH = path.join(__dirname, 'assets', 'axion-erp.ico');
 const INDEX_HTML_PATH = path.join(__dirname, '..', 'dist', 'index.html');
-const INDEX_FILE_URL = pathToFileURL(INDEX_HTML_PATH).toString();
+const INDEX_FILE_URL_LOWER = pathToFileURL(INDEX_HTML_PATH).toString().toLowerCase();
 
 let mainWindow = null;
 
@@ -40,10 +40,24 @@ function createMainWindow() {
 
   Menu.setApplicationMenu(null);
 
-  mainWindow.once('ready-to-show', () => {
-    if (mainWindow) {
+  const showOnce = () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
       mainWindow.show();
     }
+  };
+
+  mainWindow.once('ready-to-show', showOnce);
+  const fallbackTimer = setTimeout(showOnce, 2500);
+
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    if (errorCode === -3) {
+      return;
+    }
+    dialog.showErrorBox(
+      'AXION ERP',
+      `Failed to load local UI (${errorCode}): ${errorDescription}\n${validatedURL || INDEX_HTML_PATH}`
+    );
+    showOnce();
   });
 
   // Route external links to the system browser and block unexpected popup windows.
@@ -56,7 +70,7 @@ function createMainWindow() {
 
   // Keep the app locked to its bundled local UI.
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-    if (targetUrl.startsWith(INDEX_FILE_URL)) {
+    if (targetUrl.toLowerCase().startsWith(INDEX_FILE_URL_LOWER)) {
       return;
     }
     event.preventDefault();
@@ -66,10 +80,14 @@ function createMainWindow() {
   });
 
   mainWindow.on('closed', () => {
+    clearTimeout(fallbackTimer);
     mainWindow = null;
   });
 
-  void mainWindow.loadFile(INDEX_HTML_PATH);
+  void mainWindow.loadFile(INDEX_HTML_PATH).catch((err) => {
+    dialog.showErrorBox('AXION ERP', `Failed to open application file:\n${err && err.message ? err.message : String(err)}`);
+    showOnce();
+  });
 }
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();

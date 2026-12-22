@@ -10,6 +10,11 @@ files:
   - electron/main.cjs
   - electron/assets/axion-erp.ico
   - package.json
+  - "!node_modules/**/*"
+  - "!android_keygen/**/*"
+  - "!public/**/*"
+  - "!dist/404.html"
+  - "!dist/assets/aistudio/**/*"
   - "!tools/**/*"
   - "!src/**/*"
   - "!.github/**/*"

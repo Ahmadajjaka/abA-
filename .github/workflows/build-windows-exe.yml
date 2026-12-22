@@ -51,8 +51,15 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Typecheck & run ERP + offline licensing interop tests
+        shell: pwsh
         run: |
           npm run lint
+          node --check electron/main.cjs
+          node --check scripts/validate-public-key.mjs
+          if (Select-String -Path "electron/main.cjs" -Pattern "node:electron" -Quiet) {
+            Write-Error "Invalid import 'node:electron' detected in electron/main.cjs; use require('electron')."
+            exit 1
+          }
           npx tsx --test src/core/erp.test.ts
 
       - name: Build AXION ERP static bundle for Electron (relative paths)
