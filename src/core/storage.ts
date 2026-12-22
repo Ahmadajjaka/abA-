@@ -26,11 +26,9 @@ export function loadErpState(): ErpState {
     if (!parsed || !parsed.schemaVersion || !Array.isArray(parsed.products)) {
       return createInitialErpState();
     }
-    if (!parsed.trustedPublicKeyPem) {
-      const bundled = getBundledPublicKeyPem();
-      if (bundled) {
-        return { ...parsed, trustedPublicKeyPem: bundled };
-      }
+    const bundled = getBundledPublicKeyPem();
+    if (bundled && parsed.trustedPublicKeyPem !== bundled) {
+      return { ...parsed, trustedPublicKeyPem: bundled };
     }
     return parsed;
   } catch {

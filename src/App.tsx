@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ErpWorkspace } from './components/ErpWorkspace';
 import { SplashLoginScreen } from './components/SplashLoginScreen';
-import { verifyEcdsaOfflineTokenAsync } from './core/licensing';
+import { getBundledPublicKeyPem, verifyEcdsaOfflineTokenAsync } from './core/licensing';
 import { loadErpState, saveErpState } from './core/storage';
 import type { ErpState, Language, User } from './core/types';
 
@@ -36,7 +36,7 @@ export default function App() {
   // Offline cryptographic verification of cached license (detects tampering or copied device files)
   useEffect(() => {
     const lic = erpState.license;
-    const pubKey = erpState.trustedPublicKeyPem;
+    const pubKey = getBundledPublicKeyPem() || erpState.trustedPublicKeyPem;
     if (!lic) return;
 
     if (lic.payload.deviceFingerprint !== erpState.deviceFingerprint) {

@@ -101,10 +101,16 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return copy.buffer;
 }
 
+function cleanTokenText(input: string): string {
+  return input
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g, '')
+    .trim();
+}
+
 export function validatePublicKeyPem(
   pem: string
 ): { valid: true; normalizedPem: string } | { valid: false; reason: string } {
-  const cleaned = pem.trim();
+  const cleaned = pem.replace(/\\r\\n|\\n/g, '\n').replace(/\r\n/g, '\n').trim();
   if (!cleaned) {
     return { valid: false, reason: 'يرجى لصق أو اختيار ملف المفتاح العام بصيغة PEM.' };
   }
@@ -164,8 +170,8 @@ export async function verifyEcdsaOfflineTokenAsync(
   publicKeyPem: string,
   currentDeviceFingerprint: string
 ): Promise<{ valid: true; activation: LicenseActivation } | { valid: false; reason: string }> {
-  const trimmed = rawToken.trim();
-  const fp = currentDeviceFingerprint.trim();
+  const trimmed = cleanTokenText(rawToken).replace(/\s+/g, '');
+  const fp = cleanTokenText(currentDeviceFingerprint);
   if (!trimmed.startsWith('AX1.')) {
     return { valid: false, reason: 'رمز الترخيص غير متصل يتطلب صيغة ECDSA الموقّعة (AX1.).' };
   }
@@ -184,7 +190,7 @@ export async function verifyEcdsaOfflineTokenAsync(
       return { valid: false, reason: 'بيئة التشفير WebCrypto غير متوفرة.' };
     }
 
-    const spkiDer = pemSpkiToDer(publicKeyPem);
+    const spkiDer = pemSpkiToDer(pubCheck.normalizedPem);
     const key = await subtle.importKey(
       'spki',
       toArrayBuffer(spkiDer),
@@ -204,7 +210,16 @@ export async function verifyEcdsaOfflineTokenAsync(
     );
 
     if (!verified) {
-      return { valid: false, reason: 'فشل التحقق من التوقيع الرقمي ECDSA P-256 (ملف معدل أو مزور).' };
+      const digest = new Uint8Array(await subtle.digest('SHA-256', toArrayBuffer(spkiDer)));
+      const fpShort = Array.from(digest)
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('')
+        .toUpperCase()
+        .slice(0, 10);
+      return {
+        valid: false,
+        reason: `فشل التحقق من التوقيع الرقمي: إما أن الترخيص صادر من خزنة مختلفة عن المفتاح العام المدمج في هذه النسخة (${fpShort})، أو أنه معدّل.`,
+      };
     }
 
     const decodedJson = new TextDecoder().decode(fromBase64UrlToUint8Array(parts[1]));
@@ -261,12 +276,12 @@ export function createActivationRequestCode(deviceFingerprint: string, companyNa
 }
 
 export function parseAxLicFile(content: string): string {
-  const trimmed = content.trim();
-  if (trimmed.startsWith('AX1.')) return trimmed;
+  const trimmed = cleanTokenText(content);
+  if (trimmed.startsWith('AX1.')) return trimmed.replace(/\s+/g, '');
   try {
     const parsed = JSON.parse(trimmed) as { token?: string; rawToken?: string };
-    return (parsed.rawToken || parsed.token || '').trim();
+    return cleanTokenText(parsed.rawToken || parsed.token || '').replace(/\s+/g, '');
   } catch {
-    return trimmed;
+    return trimmed.replace(/\s+/g, '');
   }
 }

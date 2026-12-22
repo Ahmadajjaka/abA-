@@ -321,16 +321,31 @@ test('cross-language interop: Python offline vault signs AX1 token verified by W
       assert.equal(ok.activation.verificationMode, 'offline');
     }
 
+    // Dirty copy-paste token with newlines, spaces, and invisible RTL/BOM marks must still verify
+    const dirtyToken = `\uFEFF\u200F${extractedToken.slice(0, 40)}\r\n ${extractedToken.slice(40)}\u200E`;
+    const dirtyParsed = parseAxLicFile(dirtyToken);
+    assert.equal(dirtyParsed, generated.rawToken);
+    const dirtyOk = await verifyEcdsaOfflineTokenAsync(dirtyToken, generated.publicKeyPem, 'AX-DEV-PYWEB1234');
+    assert.equal(dirtyOk.valid, true);
+
+    // Public key containing escaped literal \n sequences must still verify
+    const escapedPem = generated.publicKeyPem.replace(/\n/g, '\\n');
+    const escapedOk = await verifyEcdsaOfflineTokenAsync(extractedToken, escapedPem, 'AX-DEV-PYWEB1234');
+    assert.equal(escapedOk.valid, true);
+
     // Wrong device must be rejected
     const wrongDev = await verifyEcdsaOfflineTokenAsync(extractedToken, generated.publicKeyPem, 'AX-DEV-OTHER9999');
     assert.equal(wrongDev.valid, false);
 
-    // Tampered token signature/payload must be rejected
+    // Tampered token signature/payload must be rejected with expected public key fingerprint prefix
     const parts = extractedToken.split('.');
     const badChar = parts[2][0] === 'A' ? 'B' : 'A';
     const tamperedToken = `${parts[0]}.${parts[1]}.${badChar}${parts[2].slice(1)}`;
     const tampered = await verifyEcdsaOfflineTokenAsync(tamperedToken, generated.publicKeyPem, 'AX-DEV-PYWEB1234');
     assert.equal(tampered.valid, false);
+    if (!tampered.valid) {
+      assert.equal(tampered.reason.includes(generated.fingerprint.slice(0, 10)), true);
+    }
 
     // Locking license preserves customer ERP records untouched
     const erpState = createInitialErpState('AX-DEV-PYWEB1234');
